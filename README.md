@@ -185,6 +185,8 @@ The backend enforces this policy for both creation and copying; hiding controls 
 
 For manual Python installations, schedule these commands with your process manager or cron, using the same exported environment as the web application. Docker Compose already runs them in its worker:
 
+The mail worker also checks whether an undrawn round is ready for a manual draw: all invitees have responded, at least two accepted participants have nonblank wishes, and the exclusions permit a matching. It notifies only the organizer, once per round, while polling approximately once per minute. Existing rounds are baselined without retroactive notifications.
+
 ```sh
 # Run approximately once per minute to submit queued draw notifications.
 .venv/bin/flask --app 'wichtelwerk:create_app()' send-draw-mail

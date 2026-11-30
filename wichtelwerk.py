@@ -420,6 +420,52 @@ def create_app(config=None):
         blocked = {tuple(p) for p in db().execute('SELECT giver,receiver FROM exclusions WHERE event=?', (row['id'],))}
         return matching(ids, blocked), len(ids)
 
+    def ready_for_draw(c, row, now):
+        if row['drawn'] or (row['expires'] is not None and row['expires'] <= now):
+            return False
+        participants = c.execute('SELECT id,status,wishes FROM participants WHERE event=?', (row['id'],)).fetchall()
+        if any(p['status'] == 'pending' for p in participants):
+            return False
+        accepted = [p for p in participants if p['status'] == 'accepted']
+        if len(accepted) < 2 or any(not p['wishes'].strip() for p in accepted):
+            return False
+        blocked = {tuple(pair) for pair in c.execute('SELECT giver,receiver FROM exclusions WHERE event=?', (row['id'],))}
+        return matching([p['id'] for p in accepted], blocked) is not None
+
+    # This table is intentionally outside schema.sql so old workers cannot pre-create it before this baseline.
+    with sqlite3.connect(app.config['DATABASE']) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA foreign_keys=ON')
+        conn.execute('BEGIN IMMEDIATE')
+        try:
+            exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ready_mail'").fetchone()
+            if not exists:
+                conn.execute("CREATE TABLE ready_mail(event TEXT PRIMARY KEY REFERENCES events ON DELETE CASCADE, ready INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'idle' CHECK(status IN ('idle','queued','submitted','failed')), attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0)")
+                now = int(time.time())
+                for existing in conn.execute('SELECT * FROM events'):
+                    conn.execute('INSERT INTO ready_mail(event,ready) VALUES(?,?)', (existing['id'], int(ready_for_draw(conn, existing, now))))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+    def poll_ready_mail(c, now):
+        for row in c.execute('SELECT * FROM events').fetchall():
+            ready = int(ready_for_draw(c, row, now))
+            state = c.execute('SELECT * FROM ready_mail WHERE event=?', (row['id'],)).fetchone()
+            if not state:
+                c.execute('INSERT INTO ready_mail(event) VALUES(?)', (row['id'],))
+                state = c.execute('SELECT * FROM ready_mail WHERE event=?', (row['id'],)).fetchone()
+            status = state['status']
+            next_attempt = state['next_attempt']
+            if status not in ('submitted', 'failed'):
+                if ready and not state['ready']:
+                    status, next_attempt = 'queued', 0
+                elif not ready and status == 'queued':
+                    status = 'idle'
+            c.execute('UPDATE ready_mail SET ready=?,status=?,next_attempt=? WHERE event=?',
+                      (ready, status, next_attempt, row['id']))
+
     @app.post('/api/events/<eid>/feasibility')
     def feasibility(eid):
         row, _ = event(eid, True)
@@ -575,6 +621,43 @@ def create_app(config=None):
         # One transaction per delivery serializes workers; crash recovery is at-least-once.
         # Never backfill old draws: only the draw endpoint creates queue entries.
         processed = 0
+        c = db()
+        c.execute('BEGIN IMMEDIATE')
+        try:
+            poll_ready_mail(c, int(time.time()))
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
+        for _ in range(100):
+            c = db()
+            c.execute('BEGIN IMMEDIATE')
+            try:
+                now = int(time.time())
+                job = c.execute("SELECT q.*,e.id,e.owner,e.title,e.drawn,e.expires FROM ready_mail q JOIN events e ON e.id=q.event WHERE q.status='queued' AND q.next_attempt<=? ORDER BY q.next_attempt LIMIT 1", (now,)).fetchone()
+                if not job:
+                    c.rollback()
+                    break
+                if not ready_for_draw(c, job, now):
+                    c.execute("UPDATE ready_mail SET ready=0,status='idle' WHERE event=?", (job['event'],))
+                    c.commit()
+                    continue
+                language = mail_language(job['owner'])
+                title = re.sub(r'[\r\n]+', ' ', job['title'])
+                introduction = translate('Die Runde „{title}“ ist bereit zur Auslosung. Du kannst die Auslosung jetzt manuell starten.', language).format(title=job['title'])
+                introduction += '\n' + app.config['BASE_URL'].rstrip('/') + '/#event=' + job['event']
+                sent = send_link(job['owner'], translate('Bereit zur Auslosung: ', language) + title,
+                                 introduction, 7*86400, language=language)
+                attempts = job['attempts'] + 1
+                status = 'submitted' if sent else ('failed' if attempts >= 8 else 'queued')
+                delay = min(86400, 60 * 2 ** min(attempts, 10))
+                c.execute('UPDATE ready_mail SET status=?,attempts=?,next_attempt=? WHERE event=?',
+                          (status, attempts, now+delay, job['event']))
+                c.commit()
+                processed += 1
+            except Exception:
+                c.rollback()
+                raise
         for _ in range(100):
             c = db()
             c.execute('BEGIN IMMEDIATE')

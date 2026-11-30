@@ -51,6 +51,14 @@ def test_privacy_text_matches_portable_docker_distribution():
         assert all(term in text for term in ('SMTP', 'Docker', 'HTTP'))
 
 
+def test_readme_documents_ready_for_draw_notification_lifecycle():
+    readme = (ROOT/'README.md').read_text()
+    assert 'ready for a manual draw' in readme
+    assert 'once per round' in readme
+    assert 'approximately once per minute' in readme
+    assert 'Existing rounds are baselined without retroactive notifications.' in readme
+
+
 def test_hero_svg_is_self_contained_and_accessible():
     svg = ET.parse(ROOT/'static/images/gift-still-life.svg').getroot()
     ns = {'svg':'http://www.w3.org/2000/svg'}

@@ -41,11 +41,13 @@ EN = {
     'Einladung: ':'Invitation: ',
     'Erinnerung: ':'Reminder: ',
     'Ausgelost: ':'Draw complete: ',
+    'Bereit zur Auslosung: ':'Ready for draw: ',
     'Du bist zu „{title}“ eingeladen. Bitte im Konto zu- oder absagen. Zugang gilt 7 Tage.':'You are invited to “{title}”. Please accept or decline in your account. Your sign-in link is valid for 7 days.',
     'Die Auslosung ist fertig. Dein Wichtelkind findest du ausschließlich in deinem Konto.':'The draw is complete. You can see your recipient only in your account.',
     'Bitte antworte auf die Einladung und ergänze deine Wünsche.':'Please respond to the invitation and add your wishes.',
     'Zugang gilt 7 Tage.':'Your sign-in link is valid for 7 days.',
     'Die Auslosung ist fertig. Dein Wichtelkind findest du ausschließlich in deinem Konto. Zugang gilt 7 Tage.':'The draw is complete. You can see your recipient only in your account. Your sign-in link is valid for 7 days.',
+    'Die Runde „{title}“ ist bereit zur Auslosung. Du kannst die Auslosung jetzt manuell starten.':'The round “{title}” is ready for the draw. You can now start the draw manually.',
     'Dein persönlicher, einmaliger Zugang:':'Your personal, single-use sign-in link:',
     'Bitte nicht weitergeben. Wichtelwerk fragt nie nach deinem E-Mail-Passwort.':'Please do not share this link. Wichtelwerk will never ask for your email password.',
 }
