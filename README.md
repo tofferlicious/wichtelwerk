@@ -54,13 +54,24 @@ The script starts a disposable local instance, exercises the actual invitation a
 - Passwordless sign-in using single-use email links.
 - Email invitations and optional shared invitation links.
 - Accept/decline responses, wishlists and optional postal addresses.
-- Directional exclusions and a feasibility check before the final draw.
+- Mutual pair exclusions and a feasibility check before the final draw. One entry blocks gifts in both directions; previously drawn assignments are never recalculated.
 - Private recipient views: organizers do not receive an assignment list.
 - Queued draw notifications with retries and visible delivery-submission status.
 - Annual round copies without copying wishes, addresses or participation responses.
 - Configurable retention, account deletion and round deletion.
 - Creator allowlist by default; optional public creation for authenticated users.
 - Responsive interface with locally served SVG artwork.
+
+<details>
+<summary>Optional source preview: Wichtelwerk Flex</summary>
+
+**New round → Further options → Flexible gift distribution** opens a separate setup for different groups of givers and recipients. Add people as needed, choose who gives and receives, and assign accounts to manage wishlists for recipients without their own email address. Self-gifts and gifts to managed recipients are excluded automatically; loads differ by at most one gift.
+
+This mode is a source preview, not part of the existing `v0.1.0` release. Build the local demo with the command above to try its separate interactive sandbox; it uses only browser-local sample data and simulated emails, resets on reload, and never contacts the real API. The published main-branch demo does not include unmerged changes.
+
+See [the Flex guide](docs/flex.md) for the workflow and limits. Standard rounds remain the default.
+
+</details>
 
 ## Languages
 

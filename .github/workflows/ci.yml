@@ -40,6 +40,8 @@ jobs:
           node --check static/app.js
           node --check static/i18n.js
           node --check demo/demo.js
+          node --check static/flex/app.js
+          node --check demo/flex-demo.js
       - name: Build static demo
         run: python scripts/build_demo.py _site
       - name: Build production image

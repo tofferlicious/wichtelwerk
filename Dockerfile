@@ -7,7 +7,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && groupadd --gid 10001 wichtelwerk \
     && useradd --uid 10001 --gid 10001 --no-log-init --no-create-home wichtelwerk \
     && mkdir /data && chown 10001:10001 /data
-COPY wichtelwerk.py translations.py schema.sql ./
+COPY wichtelwerk.py flex.py translations.py schema.sql ./
 COPY static/ ./static/
 COPY scripts/maintenance.py ./scripts/maintenance.py
 USER 10001:10001

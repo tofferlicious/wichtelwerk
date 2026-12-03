@@ -54,6 +54,12 @@ def test_static_demo_navigation_language_and_no_data_submission(tmp_path):
             expect(page.get_by_role('heading', name='You are giving to …')).to_be_visible()
             page.locator('#demo-banner a[href="#new"]').click()
             expect(page.get_by_role('heading', name='Create a Secret Santa round')).to_be_visible()
+            options=page.locator('details[data-flex-options]')
+            assert options.get_attribute('open') is None
+            expect(page.get_by_role('link', name='Flexible gift distribution', exact=True)).not_to_be_visible()
+            options.get_by_text('Further options', exact=True).click()
+            expect(page.get_by_role('link', name='Flexible gift distribution', exact=True)).to_be_visible()
+            assert 'static/flex/index.html' in page.get_by_role('link', name='Flexible gift distribution', exact=True).get_attribute('href')
             page.goto(url+'#login')
             page.locator('[name=email]').fill('synthetic@example.invalid')
             page.locator('form button').click()

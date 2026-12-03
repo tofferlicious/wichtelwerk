@@ -13,7 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     output = Path(sys.argv[1])
     output.mkdir(parents=True)
-    shutil.copytree(ROOT/'static', output/'static', ignore=shutil.ignore_patterns('index.html'))
+    def ignore(directory, names):
+        return {'index.html'} if Path(directory) == ROOT/'static' else set()
+    shutil.copytree(ROOT/'static', output/'static', ignore=ignore)
     html = (ROOT/'static/index.html').read_text().replace('/static/', 'static/')
     marker = '<script src="static/app.js'
     assert marker in html, 'Application script location changed; update the demo builder'
@@ -22,6 +24,12 @@ def main():
     app = output/'static/app.js'
     app.write_text(app.read_text().replace('/static/', 'static/'))
     shutil.copyfile(ROOT/'demo/demo.js', output/'demo.js')
+    flex = output/'static/flex/index.html'
+    flex_html = flex.read_text().replace('/static/', '../').replace('href="/"', 'href="../../index.html"')
+    marker = '<script src="../flex/app.js" defer></script>'
+    assert marker in flex_html, 'Flex application script location changed; update the demo builder'
+    flex.write_text(flex_html.replace(marker, '<script src="../flex/flex-demo.js" defer></script>'+marker))
+    shutil.copyfile(ROOT/'demo/flex-demo.js', output/'static/flex/flex-demo.js')
     (output/'.nojekyll').touch()
     print(f'Static read-only demo built: {output}')
 

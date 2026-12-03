@@ -13,6 +13,7 @@ from email.message import EmailMessage
 from pathlib import Path
 from flask import Flask, g, request, jsonify, send_from_directory, abort
 from translations import translate
+import flex
 
 
 def digest(value):
@@ -60,6 +61,7 @@ def create_app(config=None):
     Path(app.config['DATABASE']).parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(app.config['DATABASE']) as conn:
         conn.executescript(Path(__file__).with_name('schema.sql').read_text())
+        flex.install_schema(conn)
         conn.execute('BEGIN IMMEDIATE')
         if 'language' not in {row[1] for row in conn.execute('PRAGMA table_info(users)')}:
             conn.execute("ALTER TABLE users ADD COLUMN language TEXT CHECK(language IN ('de','en'))")
@@ -193,14 +195,14 @@ def create_app(config=None):
         account = db().execute('SELECT language FROM users WHERE id=?', (uid,)).fetchone()
         return account['language'] or getattr(g, 'language', 'de')
 
-    def send_link(uid, subject, introduction, expiry=1800, language=None):
+    def send_link(uid, subject, introduction, expiry=1800, language=None, path='/'):
         account = db().execute('SELECT email FROM users WHERE id=?', (uid,)).fetchone()
         language = language or mail_language(uid)
         token = secrets.token_urlsafe(32)
         hashed = digest(token)
         db().execute('INSERT INTO tokens VALUES(?,?,?)', (hashed, uid, int(time.time()) + expiry))
         subject = translate(subject, language)
-        body = translate(introduction, language) + '\n\n' + translate('Dein persönlicher, einmaliger Zugang:', language) + '\n' + app.config['BASE_URL'].rstrip('/') + '/#token=' + token + '\n\n' + translate('Bitte nicht weitergeben. Wichtelwerk fragt nie nach deinem E-Mail-Passwort.', language) + '\n'
+        body = translate(introduction, language) + '\n\n' + translate('Dein persönlicher, einmaliger Zugang:', language) + '\n' + app.config['BASE_URL'].rstrip('/') + path + '#token=' + token + '\n\n' + translate('Bitte nicht weitergeben. Wichtelwerk fragt nie nach deinem E-Mail-Passwort.', language) + '\n'
         try:
             if app.config['MAIL_MODE'] == 'memory':
                 app.extensions['outbox'].append({'to': account['email'], 'subject': subject, 'body': body})
@@ -253,11 +255,13 @@ def create_app(config=None):
 
     @app.post('/api/login')
     def login():
-        email = email_address(data().get('email'))
+        payload = data()
+        email = email_address(payload.get('email'))
         rate('login-ip:' + (request.remote_addr or ''), 20)
         rate('login-email:' + digest(email), 3)
         uid = ensure_user(email)
-        if not send_link(uid, 'Dein Zugang zu Wichtelwerk', 'Willkommen zurück – oder schön, dass du dabei bist! Dieser Link gilt 30 Minuten.', language=g.language):
+        path = '/static/flex/index.html' if payload.get('context') == 'flex' else '/'
+        if not send_link(uid, 'Dein Zugang zu Wichtelwerk', 'Willkommen zurück – oder schön, dass du dabei bist! Dieser Link gilt 30 Minuten.', language=g.language, path=path):
             fail('E-Mail konnte nicht übergeben werden. Bitte später erneut versuchen.', 503)
         return jsonify(message=translate('Der Anmeldelink wurde an den Mailserver übergeben. Bitte auch den Spamordner prüfen.', g.language))
 
@@ -410,7 +414,7 @@ def create_app(config=None):
         current, _ = event(eid, True)
         mutable(current)
         db().execute('DELETE FROM exclusions WHERE event=?', (eid,))
-        db().executemany('INSERT OR IGNORE INTO exclusions VALUES(?,?,?)', [(eid, a, b) for a, b in pairs])
+        db().executemany('INSERT OR IGNORE INTO exclusions VALUES(?,?,?)', [(eid, a, b) for a, b in mutual_exclusions(pairs)])
         db().commit()
         return jsonify(ok=True)
 
@@ -536,7 +540,7 @@ def create_app(config=None):
             person = source[old_id]
             mapping[old_id] = db().execute('INSERT INTO participants(event,user_id,name) VALUES(?,?,?)',(new_id,person['user_id'],person['name'])).lastrowid
         if payload.get('copy_exclusions') is True:
-            for a,b in db().execute('SELECT giver,receiver FROM exclusions WHERE event=?',(eid,)).fetchall():
+            for a,b in mutual_exclusions(db().execute('SELECT giver,receiver FROM exclusions WHERE event=?',(eid,)).fetchall()):
                 if a in mapping and b in mapping:
                     db().execute('INSERT INTO exclusions VALUES(?,?,?)',(new_id,mapping[a],mapping[b]))
         db().commit()
@@ -567,7 +571,14 @@ def create_app(config=None):
         uid = user()
         if data().get('confirm') not in ('LÖSCHEN', 'DELETE'):
             fail('Bitte LÖSCHEN bestätigen.')
-        db().execute('DELETE FROM users WHERE id=?',(uid,))
+        conn = db(); conn.execute('BEGIN IMMEDIATE')
+        try:
+            flex.tombstone_account(conn, uid)
+            conn.execute('DELETE FROM users WHERE id=?',(uid,))
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         return jsonify(ok=True)
 
     @app.cli.command('send-draw-mail')
@@ -596,6 +607,7 @@ def create_app(config=None):
             except Exception:
                 c.rollback()
                 raise
+        processed += app.extensions['flex_drain_mail']()
         print(f'Draw notifications processed: {processed}')
 
     @app.cli.command('cleanup')
@@ -604,19 +616,33 @@ def create_app(config=None):
         c = db()
         c.execute('BEGIN IMMEDIATE')
         deleted = c.execute('DELETE FROM events WHERE expires IS NOT NULL AND expires<?',(now,)).rowcount
+        deleted += flex.cleanup(c, now)
         c.execute('DELETE FROM tokens WHERE expires<?',(now,))
         c.execute('DELETE FROM sessions WHERE expires<?',(now,))
         c.execute('DELETE FROM limits WHERE expires<?',(now,))
         c.commit()
         print(f'Expired events removed: {deleted}')
 
+    flex.register(app, {'db':db, 'user':user, 'data':data, 'text':text,
+                        'email_address':email_address, 'ensure_user':ensure_user,
+                        'require_event_creator':require_event_creator, 'fail':fail,
+                        'send_link':send_link, 'mail_language':mail_language})
     return app
+
+
+def mutual_exclusions(pairs):
+    """Standard round exclusions are pairs, including legacy one-way rows."""
+    result = set()
+    for a, b in pairs:
+        result.update(((a, b), (b, a)))
+    return result
 
 
 def matching(people, blocked):
     """Randomized augmenting paths: complete matching, not uniformly distributed."""
     if len(people) < 2:
         return None
+    blocked = mutual_exclusions(blocked)
     rng = secrets.SystemRandom()
     options = {a: [b for b in people if a != b and (a, b) not in blocked] for a in people}
     for choices in options.values():

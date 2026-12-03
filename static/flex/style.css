@@ -1,0 +1,5 @@
+.flex-intro{max-width:760px;margin:2rem auto}.people{display:grid;gap:1rem}.person-row{padding:1rem;border:1px solid var(--color-line);border-radius:var(--radius-control);background:var(--color-paper-2)}.person-row h3{display:flex;justify-content:space-between;gap:1rem}.role-picks,.manager-picks{display:flex;flex-wrap:wrap;gap:.5rem 1rem}.role-picks label,.manager-picks label{margin:0}.flex-list{display:grid;gap:1rem}.flex-list .card h2{font-size:1.5rem}.mail-row{display:flex;justify-content:space-between;gap:1rem;border-top:1px solid var(--color-line);padding:.5rem 0}.demo-tools{max-width:1120px;margin:0 auto 1rem}.demo-tools .actions{margin:0}.draft-warning{color:var(--color-red-ink)}@media(max-width:760px){.person-row h3,.mail-row{display:block}.role-picks,.manager-picks{display:grid;grid-template-columns:1fr}.demo-tools{margin-inline:1rem}.person-row{padding:.75rem}}
+
+.person-row, .person-row fieldset, #flex-exclusions { min-width:0; }
+.person-row h3 span, .manager-picks label, .mail-row strong { min-width:0; overflow-wrap:anywhere; }
+.exclusion { flex-wrap:wrap; }

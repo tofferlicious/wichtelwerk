@@ -6,6 +6,14 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_container_includes_flex_and_ci_checks_its_javascript():
+    dockerfile = (ROOT / 'Dockerfile').read_text()
+    assert any(line.startswith('COPY ') and 'flex.py' in line.split() for line in dockerfile.splitlines())
+    workflow = (ROOT / '.github/workflows/ci.yml').read_text()
+    assert 'node --check static/flex/app.js' in workflow
+    assert 'node --check demo/flex-demo.js' in workflow
+
+
 def test_readme_links_local_hero_and_screenshot_files():
     readme = (ROOT/'README.md').read_text()
     assert 'Kleine Geste. Große Freude.' not in readme

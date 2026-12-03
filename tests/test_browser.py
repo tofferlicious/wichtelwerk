@@ -43,7 +43,7 @@ def test_browser_round_lifecycle(tmp_path):
         owner.get_by_role('button',name='Ich bin dabei',exact=True).click()
         expect(owner.get_by_role('heading',name='Hallo, Owner.')).to_be_visible()
         pages=[owner]
-        for i in range(2):
+        for i in range(3):
             form=owner.locator('form[data-form=invite]');form.locator('[name=name]').fill('Person '+str(i));form.locator('[name=email]').fill(f'person{i}@example.invalid');form.get_by_role('button').click()
             expect(owner.locator('.roster')).to_contain_text(f'person{i}@example.invalid')
             page=login(f'person{i}@example.invalid');page.goto(url+'/#event='+eid)
@@ -54,13 +54,28 @@ def test_browser_round_lifecycle(tmp_path):
         event=api(owner,base)['data']; ids=[x['id'] for x in event['participants']]
         assert api(owner,base+'/exclusions',{'pairs':[[ids[0],ids[1]],[ids[1],ids[2]]]})['status']==200
         assert api(owner,base+'/feasibility',{})['data']['possible']
-        owner.reload();owner.on('dialog',lambda d:d.accept())
+        owner.reload()
+        # A mutual pair is displayed once, even though both directions are
+        # stored. Removing it must remove both, not just hide one direction.
+        expect(owner.locator('.exclusion')).to_have_count(2)
+        owner.locator('.exclusion [data-action=remove-exclusion]').first.click()
+        expect(owner.locator('.exclusion')).to_have_count(1)
+        remaining=api(owner,base)['data']['exclusions']
+        assert [ids[0],ids[1]] not in remaining and [ids[1],ids[0]] not in remaining
+        exclusion_form=owner.locator('form[data-form=exclude]')
+        exclusion_form.locator('[name=giver]').select_option(str(ids[1]))
+        exclusion_form.locator('[name=receiver]').select_option(str(ids[0]))
+        exclusion_form.get_by_role('button').click()
+        expect(owner.locator('.exclusion')).to_have_count(2)
+        assert [ids[0],ids[1]] in api(owner,base)['data']['exclusions']
+        assert [ids[1],ids[0]] in api(owner,base)['data']['exclusions']
+        owner.on('dialog',lambda d:d.accept())
         owner.locator('[data-action=draw]').click()
         expect(owner.get_by_text('Du schenkst an …')).to_be_visible()
         assert api(owner,base+'/draw',{'confirmed':True})['status']==409
         views=[api(page,base)['data'] for page in pages]
         assert all(v['recipient'] for v in views)
-        assert len({v['recipient']['id'] for v in views})==3
+        assert len({v['recipient']['id'] for v in views})==4
         assert 'participants' not in views[1]
         pages[1].reload();pages[1].locator('[name=wishes]').fill('Bücher nach der Auslosung');pages[1].get_by_role('button',name='Wünsche speichern').click()
         expect(pages[1].locator('#notice')).to_contain_text('gespeichert')
@@ -69,7 +84,7 @@ def test_browser_round_lifecycle(tmp_path):
         copy=api(owner,base+'/copy',{'title':'Folgejahr','date':(date.today()+timedelta(days=400)).isoformat(),'participants':ids,'copy_exclusions':True,'avoid_previous':True})
         assert copy['status']==200
         copied=api(owner,'/events/'+copy['data']['id'])['data']
-        assert len(copied['participants'])==3 and len(copied['exclusions'])==2
+        assert len(copied['participants'])==4 and len(copied['exclusions'])==4
         assert all(x['status']=='pending' for x in copied['participants'])
         owner.set_viewport_size({'width':390,'height':844});owner.goto(url+'/#dashboard')
         expect(owner.get_by_role('heading',name='Meine Wichtelrunden')).to_be_visible()
