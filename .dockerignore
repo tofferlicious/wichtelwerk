@@ -3,6 +3,7 @@
 !Dockerfile
 !requirements.txt
 !wichtelwerk.py
+!flex.py
 !translations.py
 !schema.sql
 !static/

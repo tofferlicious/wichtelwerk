@@ -14,6 +14,30 @@ def test_container_includes_flex_and_ci_checks_its_javascript():
     assert 'node --check demo/flex-demo.js' in workflow
 
 
+def test_docker_context_includes_root_runtime_sources_without_private_state():
+    from fnmatch import fnmatchcase
+
+    # These are root files and simple ordered patterns, not directory semantics.
+    rules = [line.strip() for line in (ROOT / '.dockerignore').read_text().splitlines()
+             if line.strip() and not line.lstrip().startswith('#')]
+
+    def included(path):
+        keep = True
+        for rule in rules:
+            if fnmatchcase(path, rule.removeprefix('!')):
+                keep = rule.startswith('!')
+        return keep
+
+    root_sources = {source for line in (ROOT / 'Dockerfile').read_text().splitlines()
+                    if line.startswith('COPY ') for source in line.split()[1:-1]
+                    if '/' not in source}
+    assert root_sources
+    for source in sorted(root_sources):
+        assert included(source), f'Docker COPY source excluded by .dockerignore: {source}'
+    for private in ('.env', 'wichtelwerk.db', '.git/config', 'tests/test_flex.py'):
+        assert not included(private), f'Private/test path leaked into build context: {private}'
+
+
 def test_readme_links_local_hero_and_screenshot_files():
     readme = (ROOT/'README.md').read_text()
     assert 'Kleine Geste. Große Freude.' not in readme
